@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cajero Automático Web</title>
+
+    <!-- =======================================================================
+         ESTILOS CSS (Apariencia visual similar a nuestra ventana de Tkinter)
+         ======================================================================= -->
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f0f4f8;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+        }
+        .tarjeta {
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+            width: 100%;
+            max-width: 380px;
+        }
+        h2 {
+            color: #1e293b;
+            text-align: center;
+            margin-top: 0;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            color: #334155;
+            font-size: 14px;
+        }
+        input {
+            width: 100%;
+            padding: 10px;
+            margin-bottom: 15px;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            box-sizing: border-box;
+            font-size: 16px;
+        }
+        button {
+            width: 100%;
+            padding: 12px;
+            border: none;
+            border-radius: 6px;
+            color: white;
+            font-size: 15px;
+            font-weight: bold;
+            cursor: pointer;
+            margin-bottom: 10px;
+        }
+        .btn-azul { background-color: #2563eb; }
+        .btn-azul:hover { background-color: #1d4ed8; }
+        .btn-gris { background-color: #475569; }
+        .btn-rojo { background-color: #dc2626; margin-top: 15px; }
+
+        .saldo-texto {
+            text-align: center;
+            font-size: 20px;
+            font-weight: bold;
+            color: #16a34a;
+            margin: 15px 0 20px 0;
+        }
+        /* Clase auxiliar para ocultar una pantalla y mostrar la otra (como pack_forget) */
+        .oculto {
+            display: none;
+        }
+        #lista-historial {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            padding: 10px 10px 10px 25px;
+            max-height: 150px;
+            overflow-y: auto;
+            font-size: 13px;
+            color: #334155;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="tarjeta">
+        <!-- ===================================================================
+             PANTALLA 1: INICIO DE SESIÓN (LOGIN)
+             =================================================================== -->
+        <div id="pantalla-login">
+            <h2>BIENVENIDO AL CAJERO</h2>
+
+            <label for="input-cuenta">Número de cuenta (ej. 1001):</label>
+            <input type="text" id="input-cuenta" placeholder="Ingresa tu cuenta">
+
+            <label for="input-nip">NIP de seguridad:</label>
+            <input type="password" id="input-nip" placeholder="••••">
+
+            <button class="btn-azul" onclick="iniciarSesion()">Ingresar</button>
+        </div>
+
+        <!-- ===================================================================
+             PANTALLA 2: MENÚ PRINCIPAL (Empieza oculta con class="oculto")
+             =================================================================== -->
+        <div id="pantalla-menu" class="oculto">
+            <h2 id="texto-bienvenida">Hola, Usuario</h2>
+            <div class="saldo-texto" id="texto-saldo">Saldo: $0.00</div>
+
+            <label for="input-monto">Monto de operación ($):</label>
+            <input type="number" id="input-monto" placeholder="Ej. 500" min="1" step="0.01">
+
+            <button class="btn-azul" onclick="realizarOperacion('/depositar')">💰 Depositar dinero</button>
+            <button class="btn-azul" onclick="realizarOperacion('/retirar')">💸 Retirar dinero</button>
+
+            <label>Historial de movimientos:</label>
+            <ul id="lista-historial"></ul>
+
+            <button class="btn-rojo" onclick="cerrarSesion()">🚪 Cerrar sesión</button>
+        </div>
+    </div>
+
+    <!-- =======================================================================
+         JAVASCRIPT: Conecta los botones HTML con el servidor Python (FastAPI)
+         ======================================================================= -->
+    <script>
+        // Dirección donde corre nuestro servidor FastAPI.
+        //const API_URL = "http://127.0.0.1:8000";
+        const API_URL = "";
+
+        // Variable global que guarda el número de cuenta del usuario conectado.
+        let cuentaActiva = null;
+
+        // 1. FUNCIÓN PARA INICIAR SESIÓN
+        async function iniciarSesion() {
+            // Leemos lo que escribió el usuario en las cajas HTML.
+            const numero_cuenta = document.getElementById("input-cuenta").value.trim();
+            const nip = document.getElementById("input-nip").value.trim();
+
+            if (!numero_cuenta || !nip) {
+                alert("Por favor ingresa tu cuenta y NIP.");
+                return;
+            }
+
+            try {
+                // Enviamos una petición POST a Python con los datos en formato JSON.
+                const respuesta = await fetch(`${API_URL}/login`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ numero_cuenta, nip })
+                });
+
+                // Convertimos la respuesta de Python a un objeto JavaScript.
+                const datos = await respuesta.json();
+
+                // Si Python respondió con un error (ej. 401 NIP incorrecto):
+                if (!respuesta.ok) {
+                    alert("❌ " + datos.detail);
+                    document.getElementById("input-nip").value = "";
+                    return;
+                }
+
+                // Si el acceso fue exitoso:
+                cuentaActiva = datos.numero_cuenta;
+                document.getElementById("input-cuenta").value = "";
+                document.getElementById("input-nip").value = "";
+
+                // Actualizamos los textos de la pantalla del menú.
+                document.getElementById("texto-bienvenida").innerText = `Hola, ${datos.titular}`;
+                actualizarInterfaz(datos.saldo, datos.historial);
+
+                // Ocultamos el login y mostramos el menú (igual que pack_forget en Tkinter).
+                document.getElementById("pantalla-login").classList.add("oculto");
+                document.getElementById("pantalla-menu").classList.remove("oculto");
+
+            } catch (error) {
+                alert("⚠️ No se pudo conectar con el servidor Python. Asegúrate de que esté encendido.");
+            }
+        }
+
+        // 2. FUNCIÓN PARA DEPOSITAR O RETIRAR
+        async function realizarOperacion(ruta) {
+            // 'ruta' será "/depositar" o "/retirar" según el botón presionado.
+            const inputMonto = document.getElementById("input-monto");
+            const monto = parseFloat(inputMonto.value);
+
+            if (isNaN(monto) || monto <= 0) {
+                alert("⚠️ Por favor escribe un monto válido mayor a cero.");
+                return;
+            }
+
+            try {
+                const respuesta = await fetch(`${API_URL}${ruta}`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        numero_cuenta: cuentaActiva,
+                        monto: monto
+                    })
+                });
+
+                const datos = await respuesta.json();
+
+                if (!respuesta.ok) {
+                    alert("❌ " + datos.detail);
+                    return;
+                }
+
+                // Si la operación fue exitosa, limpiamos la caja y actualizamos saldo e historial.
+                inputMonto.value = "";
+                alert("✅ " + datos.mensaje);
+                actualizarInterfaz(datos.saldo, datos.historial);
+
+            } catch (error) {
+                alert("⚠️ Error de conexión con el servidor.");
+            }
+        }
+
+        // 3. FUNCIÓN AUXILIAR PARA REFRESCAR SALDO E HISTORIAL EN PANTALLA
+        function actualizarInterfaz(nuevoSaldo, listaHistorial) {
+            // Actualizamos el texto del saldo con 2 decimales.
+            document.getElementById("texto-saldo").innerText = `Saldo: $${nuevoSaldo.toFixed(2)}`;
+
+            // Limpiamos la lista HTML y volvemos a dibujar cada movimiento.
+            const ul = document.getElementById("lista-historial");
+            ul.innerHTML = "";
+
+            listaHistorial.forEach(movimiento => {
+                const li = document.createElement("li");
+                li.innerText = movimiento;
+                ul.appendChild(li);
+            });
+        }
+
+        // 4. FUNCIÓN PARA CERRAR SESIÓN
+        function cerrarSesion() {
+            cuentaActiva = null;
+            document.getElementById("input-monto").value = "";
+            document.getElementById("pantalla-menu").classList.add("oculto");
+            document.getElementById("pantalla-login").classList.remove("oculto");
+        }
+    </script>
+</body>
+</html>
